@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>БПЛА — динамика и вектор</title>
+<title>БПЛА — динамика и интенсивность</title>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <script src="https://cdn.plot.ly/plotly-locale-ru-latest.js"></script>
 <style>
@@ -79,7 +79,7 @@
 
   .kpi-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
     gap: 12px;
   }
   .kpi-card {
@@ -104,6 +104,7 @@
     color: var(--text);
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
   }
   .kpi-sub {
@@ -177,8 +178,8 @@
           <option value="lin">Линейный</option>
         </select>
       </label>
-      <label class="field">
-        <span>Сглаживание</span>
+      <label class="field" title="Влияет на расчёт недельного импульса и опциональную линию на графике">
+        <span>База сглаживания (для импульса)</span>
         <select id="smoothTypeSel">
           <option value="sma" selected>Скользящее среднее (SMA)</option>
           <option value="ema">Экспоненциальное (EMA)</option>
@@ -186,7 +187,7 @@
         </select>
       </label>
       <label class="field">
-        <span>Окно сглаживания</span>
+        <span>Окно расчёта</span>
         <select id="winSel">
           <option value="7">7 дн.</option>
           <option value="14" selected>14 дн.</option>
@@ -210,7 +211,7 @@
     <div class="chart-header">
       <h2 id="vecTitle">Недельный импульс (вектор)</h2>
     </div>
-    <p class="cap">Разница между текущим сглаженным уровнем и уровнем 7 дней назад (БПЛА/сутки). Показывает фазы разгона и затухания.</p>
+    <p class="cap">Разница между текущим сглаженным уровнем и уровнем 7 дней назад (БПЛА). Показывает фазы разгона и затухания.</p>
     <div id="chartVec"></div>
   </section>
 
@@ -396,6 +397,9 @@ async function main() {
   const smoothTypeSel = document.getElementById("smoothTypeSel");
   const winSel = document.getElementById("winSel");
 
+  let isSyncing = false;
+  let showSmoothTrace = "legendonly";
+
   function draw(idx) {
     const trendMode = trendTypeSel.value;
     const smMode = smoothTypeSel.value;
@@ -431,6 +435,7 @@ async function main() {
     document.getElementById("chartTitle").textContent = `Динамика налетов · срез на ${subDates[idx]}`;
 
     const barColors = sub.map(v => v >= MASSIVE_THRESHOLD ? "rgba(234, 88, 12, 0.55)" : "rgba(148, 163, 184, 0.45)");
+    const defaultRange = [subDates[0], subDates[subDates.length - 1]];
 
     Plotly.react("chart", [
       {
@@ -439,19 +444,23 @@ async function main() {
         hovertemplate: "%{y} БПЛА<extra></extra>"
       },
       {
-        x: subDates, y: sm, mode: "lines", name: smName,
-        line: { color: "#dc2626", width: 3 }, connectgaps: false,
+        x: subDates, y: tr.ys, mode: "lines", name: trendName,
+        line: { color: "#16a34a", width: 2.5, dash: "dash" }, connectgaps: false,
         hovertemplate: "%{y:.0f} БПЛА<extra></extra>"
       },
       {
-        x: subDates, y: tr.ys, mode: "lines", name: trendName,
-        line: { color: "#16a34a", width: 2.5, dash: "dash" }, connectgaps: false,
+        x: subDates, y: sm, mode: "lines", name: smName,
+        visible: showSmoothTrace,
+        line: { color: "#dc2626", width: 2.5 }, connectgaps: false,
         hovertemplate: "%{y:.0f} БПЛА<extra></extra>"
       }
     ], {
       xaxis: {
-        range: [subDates[0], subDates[subDates.length - 1]],
+        range: defaultRange,
         rangeselector: {
+          x: 1,
+          xanchor: "right",
+          y: 1.13,
           buttons: [
             { count: 14, label: "14 дн.", step: "day", stepmode: "backward" },
             { count: 1, label: "1 мес.", step: "month", stepmode: "backward" },
@@ -464,11 +473,11 @@ async function main() {
       },
       yaxis: { title: "БПЛА за 24 часа", rangemode: "tozero" },
       hovermode: "x unified",
-      legend: { orientation: "h", y: 1.15, x: 0 },
+      legend: { orientation: "h", y: 1.13, x: 0, xanchor: "left" },
       shapes,
       annotations,
       bargap: 0.15,
-      margin: { t: 45, r: 20, b: 35, l: 60 },
+      margin: { t: 48, r: 20, b: 35, l: 60 },
       height: 460
     }, { responsive: true, displaylogo: false, locale: "ru" });
 
@@ -476,9 +485,9 @@ async function main() {
       x: subDates, y: vec, type: "bar",
       marker: { color: vec.map(v => v === null ? "#cbd5e1" : (v >= 0 ? "#16a34a" : "#dc2626")) },
       name: "Импульс (7д)",
-      hovertemplate: "%{y:+.1f} БПЛА/сут.<extra></extra>"
+      hovertemplate: "%{y:+.1f} БПЛА<extra></extra>"
     }], {
-      xaxis: { range: [subDates[0], subDates[subDates.length - 1]] },
+      xaxis: { range: defaultRange },
       yaxis: { title: "Изменение за 7 дн.", zeroline: true, zerolinecolor: "#94a3b8" },
       showlegend: false,
       bargap: 0.2,
@@ -486,8 +495,40 @@ async function main() {
       height: 220
     }, { responsive: true, displaylogo: false, locale: "ru" });
 
+    const chartEl = document.getElementById("chart");
+    const vecEl = document.getElementById("chartVec");
+
+    chartEl.on("plotly_restyle", (e) => {
+      if (e && e[0] && e[0].visible && e[1] && e[1][0] === 2) {
+        showSmoothTrace = e[0].visible[0];
+      }
+    });
+
+    chartEl.on("plotly_relayout", (ed) => {
+      if (isSyncing) return;
+      isSyncing = true;
+      if (ed["xaxis.range[0]"] && ed["xaxis.range[1]"]) {
+        Plotly.relayout(vecEl, { "xaxis.range": [ed["xaxis.range[0]"], ed["xaxis.range[1]"]] });
+      } else if (ed["xaxis.autorange"]) {
+        Plotly.relayout(vecEl, { "xaxis.range": defaultRange });
+      }
+      isSyncing = false;
+    });
+
+    vecEl.on("plotly_relayout", (ed) => {
+      if (isSyncing) return;
+      isSyncing = true;
+      if (ed["xaxis.range[0]"] && ed["xaxis.range[1]"]) {
+        Plotly.relayout(chartEl, { "xaxis.range": [ed["xaxis.range[0]"], ed["xaxis.range[1]"]] });
+      } else if (ed["xaxis.autorange"]) {
+        Plotly.relayout(chartEl, { "xaxis.range": defaultRange });
+      }
+      isSyncing = false;
+    });
+
     const curDay = sub[idx];
     const lvl = sm[idx];
+    const prevLvl = idx >= step ? sm[idx - step] : null;
     const v = vec[idx];
     const sum7 = sumSlice(sub, idx, 7);
     const prev7 = sumSlice(sub, idx - 7, 7);
@@ -507,10 +548,18 @@ async function main() {
       pct30Html = ` · За 30 дн.: ${fmtNum(sum30)} (${p30 >= 0 ? "+" : ""}${p30.toFixed(0)}%)`;
     }
 
+    let vecMainText = "н/д";
     let vecBadge = `<span class="badge badge-neutral">н/д</span>`;
     if (v !== null && v !== undefined) {
-      const cls = v >= 0 ? "badge-up" : "badge-down";
-      vecBadge = `<span class="badge ${cls}">${v >= 0 ? "+" : ""}${v.toFixed(1)}/сут.</span>`;
+      vecMainText = `${v >= 0 ? "+" : ""}${v.toFixed(1)} БПЛА`;
+      if (prevLvl !== null && prevLvl > 0) {
+        const vp = (v / prevLvl) * 100;
+        const cls = vp >= 0 ? "badge-up" : "badge-down";
+        vecBadge = `<span class="badge ${cls}">${vp >= 0 ? "+" : ""}${vp.toFixed(1)}%</span>`;
+      } else {
+        const cls = v >= 0 ? "badge-up" : "badge-down";
+        vecBadge = `<span class="badge ${cls}">${v >= 0 ? "Рост" : "Спад"}</span>`;
+      }
     }
 
     const slopeText = tr.endSlope !== null
@@ -525,8 +574,8 @@ async function main() {
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Недельный импульс</div>
-        <div class="kpi-val">${vecBadge}</div>
-        <div class="kpi-sub">Сдвиг линии за 7 дней</div>
+        <div class="kpi-val">${vecMainText} ${vecBadge}</div>
+        <div class="kpi-sub">Сдвиг сглаженного уровня за 7 дн.</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Сумма за 7 дней</div>
