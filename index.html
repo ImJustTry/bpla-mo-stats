@@ -8,17 +8,18 @@
 <script src="https://cdn.plot.ly/plotly-locale-ru-latest.js"></script>
 <style>
   :root {
-    --bg: #f1f5f9;
+    --bg: #f4f6fa;
     --card: #ffffff;
-    --border: #e2e8f0;
-    --text: #0f172a;
+    --border: #e3e8ef;
+    --text: #1e293b;
     --muted: #64748b;
-    --accent: #2563eb;
-    --green: #16a34a;
-    --green-bg: #f0fdf4;
-    --red: #dc2626;
-    --red-bg: #fef2f2;
-    --orange: #ea580c;
+    --accent: #4f46e5;
+    --accent-soft: #eef2ff;
+    --green: #059669;
+    --green-bg: #ecfdf5;
+    --red: #be123c;
+    --red-bg: #fff1f2;
+    --amber: #d97706;
   }
   * { box-sizing: border-box; }
   body {
@@ -55,6 +56,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
     gap: 14px;
+    align-items: end; /* все контролы одного ряда — на одной линии */
     margin-bottom: 18px;
   }
   .field { display: flex; flex-direction: column; gap: 5px; }
@@ -64,10 +66,13 @@
     text-transform: uppercase;
     letter-spacing: .04em;
     color: var(--muted);
+    white-space: nowrap; /* короткие подписи — в одну строку, ряд не «расползается» */
+    text-align: center;  /* подписи по центру над своими элементами управления */
   }
   select {
     font-size: .92rem;
-    padding: 8px 10px;
+    padding: 0 10px;
+    height: 38px;
     border: 1px solid var(--border);
     border-radius: 8px;
     background: #fff;
@@ -76,10 +81,36 @@
     cursor: pointer;
   }
   select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  select:disabled { cursor: not-allowed; }
+
+  .seg {
+    display: flex;
+    height: 38px; /* та же высота, что у select */
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: #fff;
+  }
+  .seg button {
+    flex: 1;
+    padding: 0 10px;
+    border: 0;
+    background: #fff;
+    color: var(--muted);
+    font-size: .92rem;
+    cursor: pointer;
+  }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.active {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
   .kpi-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: 12px;
   }
   .kpi-card {
@@ -99,7 +130,7 @@
     letter-spacing: .03em;
   }
   .kpi-val {
-    font-size: 1.35rem;
+    font-size: 1.3rem;
     font-weight: 700;
     color: var(--text);
     display: flex;
@@ -142,11 +173,6 @@
     font-weight: 700;
     margin: 0;
   }
-  .chart-card .cap {
-    color: var(--muted);
-    font-size: .82rem;
-    margin: 0 0 10px;
-  }
   .error-box {
     color: var(--red);
     background: var(--red-bg);
@@ -155,7 +181,6 @@
     font-size: .9rem;
   }
 </style>
-<base target="_blank">
 </head>
 <body>
 <div class="container">
@@ -172,22 +197,30 @@
         <select id="dateSel"></select>
       </label>
       <label class="field">
+        <span>Группировка</span>
+        <div class="seg" id="groupSeg" role="group" aria-label="Группировка">
+          <button type="button" data-g="day" class="active" aria-pressed="true">День</button>
+          <button type="button" data-g="week" aria-pressed="false">Неделя</button>
+          <button type="button" data-g="month" aria-pressed="false">Месяц</button>
+        </div>
+      </label>
+      <label class="field">
         <span>Вид глобального тренда</span>
         <select id="trendTypeSel">
           <option value="quad" selected>Квадратичный</option>
           <option value="lin">Линейный</option>
         </select>
       </label>
-      <label class="field" title="Влияет на расчёт недельного импульса и опциональную линию на графике">
-        <span>База сглаживания (для импульса)</span>
+      <label class="field" title="Влияет на расчёт недельного импульса и линию сглаживания (только режим «День»)">
+        <span>База сглаживания</span>
         <select id="smoothTypeSel">
           <option value="sma" selected>Скользящее среднее (SMA)</option>
           <option value="ema">Экспоненциальное (EMA)</option>
           <option value="quad">Скользящая парабола</option>
         </select>
       </label>
-      <label class="field">
-        <span>Окно расчёта</span>
+      <label class="field" title="Окно сглаживания; недельный импульс считается за фиксированные 7 дней">
+        <span>Окно сглаживания</span>
         <select id="winSel">
           <option value="7">7 дн.</option>
           <option value="14" selected>14 дн.</option>
@@ -203,15 +236,13 @@
     <div class="chart-header">
       <h2 id="chartTitle">Динамика налетов</h2>
     </div>
-    <p class="cap">Столбики — суточные значения (оранжевым выделены массированные залпы &ge; 1000 БПЛА). Пунктир 13 авг — начало системных атак.</p>
     <div id="chart"></div>
   </section>
 
   <section class="chart-card">
     <div class="chart-header">
-      <h2 id="vecTitle">Недельный импульс (вектор)</h2>
+      <h2 id="vecTitle">Недельный импульс (% к уровню 7 дней назад)</h2>
     </div>
-    <p class="cap">Разница между текущим сглаженным уровнем и уровнем 7 дней назад (БПЛА). Показывает фазы разгона и затухания.</p>
     <div id="chartVec"></div>
   </section>
 
@@ -220,8 +251,12 @@
 <script>
 const SHEET_ID = "1K1aSN9d0JA44ruQOIPh9fwgZlKsRBhSMqaK0KDzOtsw";
 const SHEET_CSV = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`;
-const RUBICON = "2026-08-13";
+const RUBICON = "2026-08-13"; // редакционная метка, не из данных
 const MASSIVE_THRESHOLD = 1000;
+const TREND_MIN_DAYS = 21;   // минимум дней, чтобы тренд считать по 7-дневным средним
+const IMPULSE_STEP = 7;
+const IMPULSE_CLIP = 100;    // клип шкалы импульса, %
+const MONTHS_RU = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 
 function parseCSV(text) {
   const rows = [];
@@ -258,16 +293,28 @@ async function loadData() {
   if (!resp.ok) throw new Error("таблица недоступна (код " + resp.status + ")");
   const rows = parseCSV(await resp.text());
   if (rows.length < 2) throw new Error("таблица пустая");
+  const header = rows[0].map(h => String(h).trim().toLowerCase());
+  const dateCol = Math.max(0, header.indexOf("date"));
+  const valCol = header.findIndex(h => h.includes("bpla"));
+  const noteCol = header.indexOf("note");
+  if (valCol < 0) throw new Error("в таблице нет колонки с данными БПЛА");
 
   const out = [];
   for (let i = 1; i < rows.length; i++) {
-    const d = normDate(rows[i][0] || "");
-    const v = parseFloat(String(rows[i][1]).replace(/\s/g, "").replace(",", "."));
-    if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(v)) out.push({ date: d, v });
+    const d = normDate(rows[i][dateCol] || "");
+    const v = parseFloat(String(rows[i][valCol]).replace(/\s/g, "").replace(",", "."));
+    const note = noteCol >= 0 ? String(rows[i][noteCol] || "").trim() : "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(v)) out.push({ date: d, v, note });
   }
   if (out.length < 8) throw new Error("в таблице слишком мало данных (" + out.length + " строк)");
   out.sort((a, b) => a.date < b.date ? -1 : 1);
-  return out;
+  // Дубли дат: оставляем последнее значение (защита от случайного удвоения суток)
+  const dedup = [];
+  for (const r of out) {
+    if (dedup.length && dedup[dedup.length - 1].date === r.date) dedup[dedup.length - 1] = r;
+    else dedup.push(r);
+  }
+  return dedup;
 }
 
 function ma(arr, w) {
@@ -348,22 +395,20 @@ function smooth(values, w, mode) {
   return out;
 }
 
-function globalTrend(values, mode) {
-  const n = values.length;
-  const ys = new Array(n).fill(null);
-  let endSlope = null;
-  if (n >= 5) {
-    if (mode === "quad") {
-      const [Aq, Bq, Cq, t0] = quadFit(values);
-      for (let t = 0; t < n; t++) { const tc = t - t0; ys[t] = Aq*tc*tc + Bq*tc + Cq; }
-      endSlope = 2 * Aq * (n - 1 - t0) + Bq;
-    } else {
-      const [a, c] = linFit(values);
-      for (let t = 0; t < n; t++) ys[t] = a * t + c;
-      endSlope = a;
-    }
+// Регрессия по непрерывному массиву vals; endSlope в единицах vals на шаг
+function trendFit(vals, mode) {
+  const n = vals.length;
+  if (n < 5) return { ys: new Array(n).fill(null), endSlope: null };
+  if (mode === "quad") {
+    const [Aq, Bq, Cq, t0] = quadFit(vals);
+    const ys = new Array(n);
+    for (let t = 0; t < n; t++) { const tc = t - t0; ys[t] = Aq*tc*tc + Bq*tc + Cq; }
+    return { ys, endSlope: 2 * Aq * ((n - 1) - t0) + Bq };
   }
-  return { ys, endSlope };
+  const [a, c] = linFit(vals);
+  const ys = new Array(n);
+  for (let t = 0; t < n; t++) ys[t] = a * t + c;
+  return { ys, endSlope: a };
 }
 
 function sumSlice(arr, endIdx, len) {
@@ -376,6 +421,70 @@ function sumSlice(arr, endIdx, len) {
 
 function fmtNum(n) {
   return Math.round(n).toLocaleString("ru-RU");
+}
+
+function fmtShort(iso) {
+  const p = iso.split("-");
+  return p[2] + "." + p[1];
+}
+
+function fmtMonth(key) {
+  const [y, m] = key.split("-");
+  return MONTHS_RU[+m - 1] + "." + String(y).slice(2);
+}
+
+function prevMonthKey(key) {
+  let [y, m] = key.split("-").map(Number);
+  m--; if (m === 0) { m = 12; y--; }
+  return y + "-" + String(m).padStart(2, "0");
+}
+
+// ISO-дата в локальной таймзоне (toISOString сдвигает на UTC — в MSK даёт воскресенье)
+function isoOf(d) {
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function mondayIso(iso) {
+  const d = new Date(iso + "T00:00:00");
+  const dow = (d.getDay() + 6) % 7; // Пн = 0
+  d.setDate(d.getDate() - dow);
+  return isoOf(d);
+}
+
+// Агрегация по группировке: day — как есть; week — сумма за неделю (пн); month — среднее за сутки
+function aggregate(rows, mode) {
+  if (mode === "day") {
+    return { labels: rows.map(r => r.date), values: rows.map(r => r.v) };
+  }
+  if (mode === "week") {
+    const buckets = new Map();
+    rows.forEach(r => {
+      const key = mondayIso(r.date);
+      if (!buckets.has(key)) buckets.set(key, 0);
+      buckets.set(key, buckets.get(key) + r.v);
+    });
+    const keys = [...buckets.keys()].sort();
+    // ISO-дата как метка: на оси задаётся tickformat «дд.мм», метки не склеиваются даже при данных > 1 года
+    return { labels: keys, values: keys.map(k => buckets.get(k)) };
+  }
+  const buckets = new Map();
+  rows.forEach(r => {
+    const key = r.date.slice(0, 7);
+    if (!buckets.has(key)) buckets.set(key, { sum: 0, n: 0 });
+    const b = buckets.get(key); b.sum += r.v; b.n++;
+  });
+  const keys = [...buckets.keys()].sort();
+  return { labels: keys.map(fmtMonth), values: keys.map(k => buckets.get(k).sum / buckets.get(k).n) };
+}
+
+// События из колонки note больше не выводятся на график (по решению пользователя);
+// колонка по-прежнему читается и остаётся доступной для данных
+function streakInfo(rows, idx, thr) {
+  let cur = 0, max = 0, total = 0;
+  for (let i = 0; i <= idx; i++) {
+    if (rows[i].v >= thr) { cur++; total++; if (cur > max) max = cur; }
+    else cur = 0;
+  }
+  return { cur, max, total };
 }
 
 async function main() {
@@ -396,71 +505,156 @@ async function main() {
   const trendTypeSel = document.getElementById("trendTypeSel");
   const smoothTypeSel = document.getElementById("smoothTypeSel");
   const winSel = document.getElementById("winSel");
+  const groupSeg = document.getElementById("groupSeg");
 
   let isSyncing = false;
-  let showSmoothTrace = "legendonly";
+  let groupMode = "day";
+  let currentDefaultRange = null; // полный диапазон текущего среза — для кнопки «автомасштаб»
+
+  // Синхронизация зума графиков: обработчики регистрируются ОДИН раз
+  // (после первого Plotly.react), состояние читают из актуальных переменных замыкания
+  const chartEl = document.getElementById("chart");
+  const vecEl = document.getElementById("chartVec");
+  let syncBound = false;
+  function bindSyncHandlers() {
+    if (syncBound) return;
+    syncBound = true;
+    chartEl.on("plotly_relayout", (ed) => {
+      if (isSyncing || groupMode !== "day") return;
+      isSyncing = true;
+      if (ed["xaxis.range[0]"] && ed["xaxis.range[1]"]) {
+        Plotly.relayout(vecEl, { "xaxis.range": [ed["xaxis.range[0]"], ed["xaxis.range[1]"]] });
+      } else if (ed["xaxis.autorange"]) {
+        Plotly.relayout(vecEl, { "xaxis.range": currentDefaultRange });
+      }
+      isSyncing = false;
+    });
+    vecEl.on("plotly_relayout", (ed) => {
+      if (isSyncing || groupMode !== "day") return;
+      isSyncing = true;
+      if (ed["xaxis.range[0]"] && ed["xaxis.range[1]"]) {
+        Plotly.relayout(chartEl, { "xaxis.range": [ed["xaxis.range[0]"], ed["xaxis.range[1]"]] });
+      } else if (ed["xaxis.autorange"]) {
+        Plotly.relayout(chartEl, { "xaxis.range": currentDefaultRange });
+      }
+      isSyncing = false;
+    });
+  }
+
+  groupSeg.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-g]");
+    if (!btn || btn.dataset.g === groupMode) return;
+    groupMode = btn.dataset.g;
+    [...groupSeg.querySelectorAll("button")].forEach(b => {
+      b.classList.toggle("active", b === btn);
+      b.setAttribute("aria-pressed", String(b === btn));
+    });
+    const dayOnly = groupMode !== "day";
+    smoothTypeSel.disabled = dayOnly;
+    smoothTypeSel.parentElement.style.opacity = dayOnly ? ".5" : "1";
+    draw(+sel.value);
+  });
 
   function draw(idx) {
     const trendMode = trendTypeSel.value;
     const smMode = smoothTypeSel.value;
     const w = +winSel.value;
 
-    const sub = values.slice(0, idx + 1);
+    const sub = data.slice(0, idx + 1);
     const subDates = dates.slice(0, idx + 1);
-    const sm = smooth(sub, w, smMode);
-    const step = 7;
-    const vec = sm.map((v, i) => (i < step || v === null || sm[i - step] === null) ? null : v - sm[i - step]);
-    const tr = globalTrend(sub, trendMode);
+    const subVals = values.slice(0, idx + 1);
 
-    const trendName = (trendMode === "quad" ? "Квадратичный тренд" : "Линейный тренд");
-    const smLabels = { sma: `SMA ${w} дн.`, ema: `EMA ${w} дн.`, quad: `Скользящая парабола ${w} дн.` };
-    const smName = smLabels[smMode];
-
-    const rubIdx = subDates.indexOf(RUBICON);
-    const shapes = rubIdx >= 0 ? [{
-      type: "line", x0: RUBICON, x1: RUBICON, y0: 0, y1: 1, yref: "paper",
-      line: { color: "#475569", dash: "dot", width: 2 }
-    }] : [];
-
-    const annotations = rubIdx >= 0 ? [{
-      x: RUBICON, y: 0.98, yref: "paper",
-      text: "Рубикон (13 авг)",
-      showarrow: false,
-      xanchor: "left",
-      xshift: 6,
-      font: { size: 11, color: "#475569" },
-      bgcolor: "rgba(255,255,255,0.85)"
-    }] : [];
-
-    document.getElementById("chartTitle").textContent = `Динамика налетов · срез на ${subDates[idx]}`;
-
-    const barColors = sub.map(v => v >= MASSIVE_THRESHOLD ? "rgba(234, 88, 12, 0.55)" : "rgba(148, 163, 184, 0.45)");
-    const defaultRange = [subDates[0], subDates[subDates.length - 1]];
-
-    Plotly.react("chart", [
-      {
-        x: subDates, y: sub, type: "bar", name: "Сбито за сутки",
-        marker: { color: barColors },
-        hovertemplate: "%{y} БПЛА<extra></extra>"
-      },
-      {
-        x: subDates, y: tr.ys, mode: "lines", name: trendName,
-        line: { color: "#16a34a", width: 2.5, dash: "dash" }, connectgaps: false,
-        hovertemplate: "%{y:.0f} БПЛА<extra></extra>"
-      },
-      {
-        x: subDates, y: sm, mode: "lines", name: smName,
-        visible: showSmoothTrace,
-        line: { color: "#dc2626", width: 2.5 }, connectgaps: false,
-        hovertemplate: "%{y:.0f} БПЛА<extra></extra>"
+    // Сглаживание и импульс — всегда по суточным данным
+    const sm = smooth(subVals, w, smMode);
+    const vecPct = [], vecPctRaw = [], vecAbs = [];
+    for (let i = 0; i < sub.length; i++) {
+      if (i < IMPULSE_STEP || sm[i] === null || sm[i - IMPULSE_STEP] === null || sm[i - IMPULSE_STEP] <= 0) {
+        vecPct.push(null); vecPctRaw.push(null); vecAbs.push(null); continue;
       }
-    ], {
+      const abs = sm[i] - sm[i - IMPULSE_STEP];
+      vecAbs.push(abs);
+      const rawPct = abs / sm[i - IMPULSE_STEP] * 100;
+      vecPctRaw.push(rawPct); // истинное значение — для KPI и hover
+      vecPct.push(Math.max(-IMPULSE_CLIP, Math.min(IMPULSE_CLIP, rawPct))); // клип — только для оси графика
+    }
+
+    // Основной ряд по группировке
+    const agg = aggregate(sub, groupMode);
+    const isDateAxis = groupMode === "day";
+
+    // Тренд: в режиме «День» — по 7-дневным средним (если данных достаточно)
+    let tr, trendAppliedSmooth = false, trendUnit;
+    if (isDateAxis) {
+      trendUnit = "БПЛА/сут.";
+      if (sub.length >= TREND_MIN_DAYS) {
+        const smA = ma(subVals, 7).filter(v => v !== null);
+        tr = trendFit(smA, trendMode);
+        tr.ys = new Array(6).fill(null).concat(tr.ys);
+        trendAppliedSmooth = true;
+      } else {
+        tr = trendFit(subVals, trendMode);
+      }
+    } else if (groupMode === "week") {
+      trendUnit = "БПЛА/нед.";
+      tr = trendFit(agg.values, trendMode);
+    } else {
+      trendUnit = "БПЛА/сут./мес.";
+      tr = trendFit(agg.values, trendMode);
+    }
+
+    const trendName = (trendMode === "quad" ? "Квадратичный тренд" : "Линейный тренд")
+      + (trendAppliedSmooth ? " · по 7-дн. средним" : "");
+    // Маркер: Рубикон (редакционная метка)
+    const shapes = [], annotations = [];
+    if (isDateAxis && subDates.indexOf(RUBICON) >= 0) {
+      shapes.push({
+        type: "line", x0: RUBICON, x1: RUBICON, y0: 0, y1: 1, yref: "paper",
+        line: { color: "#94a3b8", dash: "dot", width: 2 }
+      });
+      annotations.push({
+        x: RUBICON, y: 0.98, yref: "paper",
+        text: "Рубикон · редакц. метка",
+        showarrow: false, xanchor: "left", xshift: 6,
+        font: { size: 11, color: "#64748b" },
+        bgcolor: "rgba(255,255,255,0.85)"
+      });
+    }
+
+    const modeSuffix = groupMode === "week"
+      ? " · по неделям (сумма за 7 дней)"
+      : groupMode === "month" ? " · по месяцам (среднее за сутки)" : "";
+    document.getElementById("chartTitle").textContent =
+      `Динамика налетов${modeSuffix} · срез на ${subDates[idx]}`;
+
+    const barColors = isDateAxis
+      ? subVals.map(v => v >= MASSIVE_THRESHOLD ? "rgba(217, 119, 6, 0.6)" : "rgba(148, 163, 184, 0.4)")
+      : "rgba(79, 70, 229, 0.45)";
+    const defaultRange = [subDates[0], subDates[subDates.length - 1]];
+    currentDefaultRange = defaultRange;
+    const barName = isDateAxis ? "Сбито за сутки"
+      : groupMode === "week" ? "Сбито за неделю" : "Сбито в сутки (среднее)";
+    const barHover = isDateAxis ? "%{y} БПЛА<extra></extra>"
+      : groupMode === "week" ? "%{y} БПЛА за неделю<extra></extra>"
+      : "%{y:.0f} БПЛА/сут в среднем<extra></extra>";
+
+    const traces = [{
+      x: agg.labels, y: agg.values, type: "bar", name: barName,
+      marker: { color: barColors },
+      hovertemplate: barHover
+    }];
+
+    traces.push({
+      x: agg.labels, y: tr.ys, mode: "lines", name: trendName,
+      line: { color: "#4f46e5", width: 2.5, dash: "dash" }, connectgaps: false,
+      hovertemplate: "%{y:.0f}<extra></extra>"
+    });
+
+    Plotly.react("chart", traces, {
       xaxis: {
-        range: defaultRange,
-        rangeselector: {
-          x: 1,
-          xanchor: "right",
-          y: 1.13,
+        range: isDateAxis ? defaultRange : undefined,
+        tickformat: groupMode === "week" ? "%d.%m" : undefined,
+        rangeselector: isDateAxis ? {
+          x: 1, xanchor: "right", y: 1.13,
           buttons: [
             { count: 14, label: "14 дн.", step: "day", stepmode: "backward" },
             { count: 1, label: "1 мес.", step: "month", stepmode: "backward" },
@@ -469,9 +663,13 @@ async function main() {
           ],
           bgcolor: "#f8fafc",
           activecolor: "#e2e8f0"
-        }
+        } : undefined
       },
-      yaxis: { title: "БПЛА за 24 часа", rangemode: "tozero" },
+      yaxis: {
+        title: isDateAxis ? "БПЛА за 24 часа"
+          : groupMode === "week" ? "БПЛА за неделю" : "БПЛА в сутки (среднее)",
+        rangemode: "tozero"
+      },
       hovermode: "x unified",
       legend: { orientation: "h", y: 1.13, x: 0, xanchor: "left" },
       shapes,
@@ -482,110 +680,126 @@ async function main() {
     }, { responsive: true, displaylogo: false, locale: "ru" });
 
     Plotly.react("chartVec", [{
-      x: subDates, y: vec, type: "bar",
-      marker: { color: vec.map(v => v === null ? "#cbd5e1" : (v >= 0 ? "#16a34a" : "#dc2626")) },
-      name: "Импульс (7д)",
-      hovertemplate: "%{y:+.1f} БПЛА<extra></extra>"
+      x: subDates, y: vecPct, type: "bar",
+      customdata: vecAbs.map((a, i) => [vecPctRaw[i], a]),
+      marker: { color: vecPct.map(v => v === null ? "#cbd5e1" : (v >= 0 ? "#059669" : "#e11d48")) },
+      name: "Импульс, % к 7 дням назад",
+      hovertemplate: "%{customdata[0]:+.1f}% · абс. %{customdata[1]:+.0f} БПЛА<extra></extra>"
     }], {
       xaxis: { range: defaultRange },
-      yaxis: { title: "Изменение за 7 дн.", zeroline: true, zerolinecolor: "#94a3b8" },
+      yaxis: {
+        title: "% к уровню 7 дней назад",
+        zeroline: true, zerolinecolor: "#94a3b8",
+        range: [-IMPULSE_CLIP * 1.15, IMPULSE_CLIP * 1.15]
+      },
       showlegend: false,
       bargap: 0.2,
       margin: { t: 10, r: 20, b: 35, l: 60 },
       height: 220
     }, { responsive: true, displaylogo: false, locale: "ru" });
 
-    const chartEl = document.getElementById("chart");
-    const vecEl = document.getElementById("chartVec");
+    // Обработчики zoom-синхронизации регистрируются один раз (см. bindSyncHandlers)
+    bindSyncHandlers();
 
-    chartEl.on("plotly_restyle", (e) => {
-      if (e && e[0] && e[0].visible && e[1] && e[1][0] === 2) {
-        showSmoothTrace = e[0].visible[0];
-      }
-    });
-
-    chartEl.on("plotly_relayout", (ed) => {
-      if (isSyncing) return;
-      isSyncing = true;
-      if (ed["xaxis.range[0]"] && ed["xaxis.range[1]"]) {
-        Plotly.relayout(vecEl, { "xaxis.range": [ed["xaxis.range[0]"], ed["xaxis.range[1]"]] });
-      } else if (ed["xaxis.autorange"]) {
-        Plotly.relayout(vecEl, { "xaxis.range": defaultRange });
-      }
-      isSyncing = false;
-    });
-
-    vecEl.on("plotly_relayout", (ed) => {
-      if (isSyncing) return;
-      isSyncing = true;
-      if (ed["xaxis.range[0]"] && ed["xaxis.range[1]"]) {
-        Plotly.relayout(chartEl, { "xaxis.range": [ed["xaxis.range[0]"], ed["xaxis.range[1]"]] });
-      } else if (ed["xaxis.autorange"]) {
-        Plotly.relayout(chartEl, { "xaxis.range": defaultRange });
-      }
-      isSyncing = false;
-    });
-
-    const curDay = sub[idx];
+    // ---- KPI ----
+    const curDay = subVals[idx];
     const lvl = sm[idx];
-    const prevLvl = idx >= step ? sm[idx - step] : null;
-    const v = vec[idx];
-    const sum7 = sumSlice(sub, idx, 7);
-    const prev7 = sumSlice(sub, idx - 7, 7);
-    const sum30 = sumSlice(sub, idx, 30);
-    const prev30 = sumSlice(sub, idx - 30, 30);
+    const st = streakInfo(sub, idx, MASSIVE_THRESHOLD);
+    const vPct = vecPctRaw[idx], vAbs = vecAbs[idx];
 
-    let pct7Html = `<span class="badge badge-neutral">н/д</span>`;
-    if (sum7 !== null && prev7 !== null && prev7 > 0) {
-      const p7 = ((sum7 - prev7) / prev7) * 100;
-      const cls = p7 >= 0 ? "badge-up" : "badge-down";
-      pct7Html = `<span class="badge ${cls}">${p7 >= 0 ? "+" : ""}${p7.toFixed(1)}%</span>`;
-    }
-
-    let pct30Html = "";
-    if (sum30 !== null && prev30 !== null && prev30 > 0) {
-      const p30 = ((sum30 - prev30) / prev30) * 100;
-      pct30Html = ` · За 30 дн.: ${fmtNum(sum30)} (${p30 >= 0 ? "+" : ""}${p30.toFixed(0)}%)`;
-    }
-
-    let vecMainText = "н/д";
-    let vecBadge = `<span class="badge badge-neutral">н/д</span>`;
-    if (v !== null && v !== undefined) {
-      vecMainText = `${v >= 0 ? "+" : ""}${v.toFixed(1)} БПЛА`;
-      if (prevLvl !== null && prevLvl > 0) {
-        const vp = (v / prevLvl) * 100;
-        const cls = vp >= 0 ? "badge-up" : "badge-down";
-        vecBadge = `<span class="badge ${cls}">${vp >= 0 ? "+" : ""}${vp.toFixed(1)}%</span>`;
-      } else {
-        const cls = v >= 0 ? "badge-up" : "badge-down";
-        vecBadge = `<span class="badge ${cls}">${v >= 0 ? "Рост" : "Спад"}</span>`;
+    // Карточка 1: суточное / недельное / месячное значение
+    let c1Label, c1Val, c1Sub, c1Badge = "";
+    const neutralBadge = `<span class="badge badge-neutral">н/д</span>`;
+    if (groupMode === "day") {
+      c1Label = `Сбито за сутки (${subDates[idx]})`;
+      c1Val = `${fmtNum(curDay)} БПЛА`;
+      c1Sub = `Уровень сглаживания: ${lvl !== null ? fmtNum(lvl) : "н/д"}`;
+    } else if (groupMode === "week") {
+      const d = new Date(subDates[idx] + "T00:00:00");
+      const dow = (d.getDay() + 6) % 7; // Пн = 0
+      const ws = idx - dow;
+      let sum = 0;
+      for (let i = ws; i <= idx; i++) sum += subVals[i];
+      c1Label = "Сбито за неделю" + (dow < 6 ? ` (неч., с ${fmtShort(subDates[ws])})` : "");
+      c1Val = `${fmtNum(sum)} БПЛА`;
+      c1Sub = `В среднем: ${fmtNum(sum / (dow + 1))}/сут`;
+    } else {
+      const mk = subDates[idx].slice(0, 7);
+      let sum = 0, n = 0, psum = 0;
+      const pmk = prevMonthKey(mk);
+      for (let i = 0; i <= idx; i++) {
+        const k = subDates[i].slice(0, 7);
+        if (k === mk) { sum += subVals[i]; n++; }
+        else if (k === pmk) psum += subVals[i];
+      }
+      c1Label = `Сбито в месяц (${fmtMonth(mk)})`;
+      c1Val = `${fmtNum(sum)} БПЛА`;
+      c1Sub = `В среднем: ${fmtNum(sum / Math.max(n, 1))}/сут` + (psum > 0 ? ` · пред. месяц: ${fmtNum(psum)}` : "");
+      if (psum > 0) {
+        const p = (sum - psum) / psum * 100;
+        c1Badge = `<span class="badge ${p >= 0 ? "badge-up" : "badge-down"}">${p >= 0 ? "+" : ""}${p.toFixed(0)}% к пред. мес.</span>`;
       }
     }
 
+    // Карточка 2: недельный импульс (% + абсолют)
+    let vecMainText = "н/д", vecBadge = neutralBadge, vecSub = "Сдвиг сглаженного уровня за 7 дн.";
+    if (vPct !== null) {
+      vecMainText = `${vPct >= 0 ? "+" : ""}${vPct.toFixed(1)}%`;
+      vecBadge = `<span class="badge ${vPct >= 0 ? "badge-up" : "badge-down"}">${vPct >= 0 ? "Рост" : "Спад"}</span>`;
+      if (vAbs !== null) {
+        vecSub = `Абсолютно: ${vAbs >= 0 ? "+" : ""}${fmtNum(vAbs)} БПЛА за 7 дн.`;
+      }
+    }
+
+    // Карточка 3: сумма за окно (день: 7 дней; неделя: 30 дней; месяц: 90 дней)
+    const winLen = groupMode === "day" ? 7 : groupMode === "week" ? 30 : 90;
+    const sumWin = sumSlice(subVals, idx, winLen);
+    const prevWin = sumSlice(subVals, idx - winLen, winLen);
+    let sumVal = sumWin !== null ? fmtNum(sumWin) : "н/д";
+    let sumBadge = neutralBadge, sumSub = "";
+    if (sumWin !== null && prevWin !== null && prevWin > 0) {
+      const p = (sumWin - prevWin) / prevWin * 100;
+      sumBadge = `<span class="badge ${p >= 0 ? "badge-up" : "badge-down"}">${p >= 0 ? "+" : ""}${p.toFixed(1)}%</span>`;
+      sumSub = `К пред. ${winLen} дням · в среднем ${fmtNum(sumWin / winLen)}/сут`;
+    } else if (sumWin !== null) {
+      sumSub = `В среднем ${fmtNum(sumWin / winLen)}/сут`;
+    }
+    const sumLabel = `Сумма за ${winLen} дней`;
+
+    // Карточка 4: наклон тренда
     const slopeText = tr.endSlope !== null
-      ? `${tr.endSlope >= 0 ? "+" : ""}${tr.endSlope.toFixed(2)} БПЛА/сут.`
+      ? `${tr.endSlope >= 0 ? "+" : ""}${tr.endSlope.toFixed(2)} ${trendUnit}`
       : "н/д";
+    const slopeSub = trendName;
+
+    // Карточка 5: серии массированных дней
+    const streakSub = `Массированных дней (≥ ${fmtNum(MASSIVE_THRESHOLD)}/сут) всего: ${st.total}`;
 
     document.getElementById("stats").innerHTML = `
       <div class="kpi-card">
-        <div class="kpi-label">Сбито за сутки (${subDates[idx]})</div>
-        <div class="kpi-val">${fmtNum(curDay)} БПЛА</div>
-        <div class="kpi-sub">Уровень сглаживания: ${lvl !== null ? fmtNum(lvl) : "н/д"}</div>
+        <div class="kpi-label">${c1Label}</div>
+        <div class="kpi-val">${c1Val} ${c1Badge}</div>
+        <div class="kpi-sub">${c1Sub}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Недельный импульс</div>
         <div class="kpi-val">${vecMainText} ${vecBadge}</div>
-        <div class="kpi-sub">Сдвиг сглаженного уровня за 7 дн.</div>
+        <div class="kpi-sub">${vecSub}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Сумма за 7 дней</div>
-        <div class="kpi-val">${sum7 !== null ? fmtNum(sum7) : "н/д"} ${pct7Html}</div>
-        <div class="kpi-sub">К пред. 7 дням${pct30Html}</div>
+        <div class="kpi-label">${sumLabel}</div>
+        <div class="kpi-val">${sumVal} ${sumBadge}</div>
+        <div class="kpi-sub">${sumSub}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Наклон тренда</div>
         <div class="kpi-val">${slopeText}</div>
-        <div class="kpi-sub">${trendName}</div>
+        <div class="kpi-sub">${slopeSub}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Серии ≥ ${fmtNum(MASSIVE_THRESHOLD)}/сут</div>
+        <div class="kpi-val">тек. ${st.cur} · рекорд ${st.max}</div>
+        <div class="kpi-sub">${streakSub}</div>
       </div>
     `;
   }
@@ -595,7 +809,11 @@ async function main() {
   draw(N - 1);
 }
 
-main().catch(e => {
+if (typeof Plotly === "undefined") {
+  const st = document.getElementById("stats");
+  st.className = "error-box";
+  st.textContent = "Библиотека графиков (Plotly с CDN) не загрузилась — проверьте интернет-соединение и обновите страницу.";
+} else main().catch(e => {
   const st = document.getElementById("stats");
   st.className = "error-box";
   st.textContent = "Ошибка загрузки данных: " + e.message +
